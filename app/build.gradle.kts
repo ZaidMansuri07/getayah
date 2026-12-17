@@ -11,8 +11,8 @@ android {
         applicationId = "com.zaid.quranlock"
         minSdk = 26
         targetSdk = 35
-        versionCode = 9
-        versionName = "0.6.0"
+        versionCode = 10
+        versionName = "0.7.0"
     }
     buildFeatures { compose = true; buildConfig = true }
     compileOptions {
@@ -33,6 +33,7 @@ dependencies {
     implementation("androidx.glance:glance-material3:1.1.1")
     implementation("com.batoulapps.adhan:adhan:1.2.1")
 }
+
 
 
 
