@@ -39,7 +39,45 @@ import androidx.compose.ui.unit.dp
 class MainActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
-        setContent { MaterialTheme { TestScreen() } }
+        try {
+            setContent { MaterialTheme { Root() } }
+        } catch (t: Throwable) {
+            // Last resort: never die silently, always show the reason on screen.
+            CrashLog.write(this, t, "setContent")
+            setContentView(android.widget.ScrollView(this).apply {
+                addView(android.widget.TextView(this@MainActivity).apply {
+                    setPadding(32, 64, 32, 32)
+                    setTextIsSelectable(true)
+                    text = "QuranLock failed to start\n\n${CrashLog.read(this@MainActivity)}"
+                })
+            })
+        }
+    }
+}
+
+@Composable
+private fun Root() {
+    val ctx = androidx.compose.ui.platform.LocalContext.current
+    var crash by remember { mutableStateOf(CrashLog.read(ctx)) }
+    Column(Modifier.safeDrawingPadding()) {
+        crash?.let { report ->
+            Card(Modifier.fillMaxWidth().padding(12.dp)) {
+                Column(Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Text("Previous crash", style = MaterialTheme.typography.titleMedium)
+                    androidx.compose.foundation.text.selection.SelectionContainer {
+                        Text(report, style = MaterialTheme.typography.bodySmall)
+                    }
+                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        Button(onClick = {
+                            val cm = ctx.getSystemService(android.content.ClipboardManager::class.java)
+                            cm.setPrimaryClip(android.content.ClipData.newPlainText("crash", report))
+                        }) { Text("Copy") }
+                        OutlinedButton(onClick = { CrashLog.clear(ctx); crash = null }) { Text("Dismiss") }
+                    }
+                }
+            }
+        }
+        TestScreen()
     }
 }
 
@@ -63,7 +101,17 @@ private fun Section(title: String, content: @Composable () -> Unit) {
 @Composable
 private fun TestScreen() {
     val ctx = androidx.compose.ui.platform.LocalContext.current
-    var verse by remember { mutableStateOf(Quran.hourly(ctx)) }
+    val loaded = remember { runCatching { Quran.hourly(ctx) } }
+    loaded.exceptionOrNull()?.let { err ->
+        CrashLog.write(ctx, err, "loading Quran asset")
+        Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            Text("Could not load the Quran data", style = MaterialTheme.typography.titleMedium)
+            Text("${err.javaClass.simpleName}: ${err.message}")
+            Text(CrashLog.deviceInfo(), style = MaterialTheme.typography.bodySmall)
+        }
+        return
+    }
+    var verse by remember { mutableStateOf(loaded.getOrThrow()) }
     var notifStatus by remember { mutableStateOf("-") }
     var wallStatus by remember { mutableStateOf("-") }
     var locStatus by remember { mutableStateOf(if (Prayers.hasFix(ctx)) "GPS fix stored" else "no fix yet (default: Ahmedabad)") }
@@ -94,9 +142,14 @@ private fun TestScreen() {
         Text("QuranLock lock-screen test", style = MaterialTheme.typography.headlineSmall)
         Text("Verse ${verse.ref}: ${verse.en}")
 
-        val times = remember(tick) { Prayers.today(ctx) }
+        Text(CrashLog.deviceInfo(), style = MaterialTheme.typography.bodySmall)
+
+        val times = remember(tick) { runCatching { Prayers.today(ctx) }.getOrElse { emptyList() } }
         Section("Prayer times (Adhan, offline)") {
-            Text(times.joinToString("   ") { "${it.name} ${Prayers.fmt(it.at)}" })
+            Text(
+                if (times.isEmpty()) "prayer time calculation failed"
+                else times.joinToString("   ") { "${it.name} ${Prayers.fmt(it.at)}" }
+            )
             Text("Location: $locStatus")
             Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 Button(onClick = { locPerm.launch(arrayOf(Manifest.permission.ACCESS_COARSE_LOCATION, Manifest.permission.ACCESS_FINE_LOCATION)) }) { Text("Use GPS") }

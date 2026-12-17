@@ -1,4 +1,4 @@
-plugins {
+﻿plugins {
     id("com.android.application")
     id("org.jetbrains.kotlin.android")
     id("org.jetbrains.kotlin.plugin.compose")
@@ -20,7 +20,7 @@ android {
         targetCompatibility = JavaVersion.VERSION_17
     }
     kotlinOptions { jvmTarget = "17" }
-    androidResources { noCompress += "gz" }
+    androidResources { noCompress += "bin" }
 }
 
 dependencies {
@@ -33,3 +33,4 @@ dependencies {
     implementation("androidx.glance:glance-material3:1.1.1")
     implementation("com.batoulapps.adhan:adhan:1.2.1")
 }
+

@@ -15,7 +15,7 @@ object Quran {
     }
 
     private fun load(ctx: Context): List<Verse> =
-        GZIPInputStream(ctx.applicationContext.assets.open("quran.tsv.gz")).bufferedReader(Charsets.UTF_8).useLines { lines ->
+        GZIPInputStream(ctx.applicationContext.assets.open("quran.bin")).bufferedReader(Charsets.UTF_8).useLines { lines ->
             lines.filter { it.isNotEmpty() && !it.startsWith("#") }.map {
                 val p = it.split('|', limit = 4)
                 Verse(p[0].toInt(), p[1].toInt(), p[2], p[3])
@@ -30,3 +30,4 @@ object Quran {
 
     fun random(ctx: Context): Verse = all(ctx).random()
 }
+
