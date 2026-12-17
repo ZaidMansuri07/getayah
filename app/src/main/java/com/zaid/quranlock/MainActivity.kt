@@ -461,20 +461,29 @@ private fun Screen() {
             Mono(permStatus)
         }
 
-        Fold("Home screen widget", "$widgets placed") {
-            Text("Long-press the home screen, choose Widgets, then getayah.", color = Mid, fontSize = 13.sp, lineHeight = 20.sp)
-            Row {
-                Action("Add widget", accent = true) {
-                    val awm = AppWidgetManager.getInstance(ctx)
-                    permStatus = if (awm.isRequestPinAppWidgetSupported) {
-                        awm.requestPinAppWidget(ComponentName(ctx, PrayerWidgetReceiver::class.java), null, null); "pin requested"
-                    } else "this launcher cannot pin widgets"
-                }
-                Spacer(Modifier.size(22.dp))
-                Action("Count again") {
-                    widgets = AppWidgetManager.getInstance(ctx)
-                        .getAppWidgetIds(ComponentName(ctx, PrayerWidgetReceiver::class.java)).size
-                }
+        Fold("Home screen widgets", "$widgets placed") {
+            Text(
+                "Three to choose from: verse with times, the verse on its own, or prayer times only. " +
+                    "All are resizable — drag the handles after placing one.",
+                color = Mid, fontSize = 13.sp, lineHeight = 20.sp,
+            )
+            val pin = { cls: Class<*>, label: String ->
+                val awm = AppWidgetManager.getInstance(ctx)
+                permStatus = if (awm.isRequestPinAppWidgetSupported) {
+                    awm.requestPinAppWidget(ComponentName(ctx, cls), null, null); "$label requested"
+                } else "this launcher cannot pin widgets"
+            }
+            Action("Add verse + times", accent = true) { pin(PrayerWidgetReceiver::class.java, "verse + times") }
+            Rule()
+            Action("Add verse only") { pin(VerseWidgetReceiver::class.java, "verse") }
+            Rule()
+            Action("Add prayer times only") { pin(TimesWidgetReceiver::class.java, "times") }
+            Rule()
+            Action("Count again") {
+                val awm = AppWidgetManager.getInstance(ctx)
+                widgets = listOf(
+                    PrayerWidgetReceiver::class.java, VerseWidgetReceiver::class.java, TimesWidgetReceiver::class.java,
+                ).sumOf { awm.getAppWidgetIds(ComponentName(ctx, it)).size }
             }
         }
 

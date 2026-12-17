@@ -1,4 +1,6 @@
 ﻿<resources>
     <string name="app_name">getayah</string>
-    <string name="widget_desc">Hourly verse and prayer times</string>
+    <string name="widget_desc">Verse and prayer times</string>
+    <string name="verse_widget_desc">Hourly verse, large</string>
+    <string name="times_widget_desc">Prayer times only</string>
 </resources>

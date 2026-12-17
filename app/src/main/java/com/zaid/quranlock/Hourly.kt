@@ -55,8 +55,13 @@ object Hourly {
         val out = mutableListOf<String>()
         if (ctx.notifOn) out += "notif=" + Notifier.post(ctx, verse)
         if (ctx.wallpaperOn) out += "wallpaper=" + WallpaperTest.apply(ctx, verse)
-        runCatching { runBlocking { PrayerWidget().updateAll(ctx) } }
-            .onFailure { out += "widget failed: ${it.message}" }
+        runCatching {
+            runBlocking {
+                PrayerWidget().updateAll(ctx)
+                VerseWidget().updateAll(ctx)
+                TimesWidget().updateAll(ctx)
+            }
+        }.onFailure { out += "widget failed: ${it.message}" }
         val stamp = java.text.SimpleDateFormat("EEE HH:mm:ss", java.util.Locale.getDefault()).format(java.util.Date())
         return "$stamp ${verse.ref} " + out.joinToString(", ")
     }
