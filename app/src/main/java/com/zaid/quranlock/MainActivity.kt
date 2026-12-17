@@ -13,87 +13,91 @@ import androidx.activity.ComponentActivity
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.compose.setContent
 import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.foundation.Canvas
+import androidx.compose.foundation.Image
+import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.safeDrawingPadding
+import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
-import androidx.compose.material3.Button
-import androidx.compose.material3.Card
+import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Switch
+import androidx.compose.material3.SwitchDefaults
 import androidx.compose.material3.Text
+import androidx.compose.material3.darkColorScheme
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.ImageBitmap
+import androidx.compose.ui.graphics.Path
+import androidx.compose.ui.graphics.StrokeJoin
 import androidx.compose.ui.graphics.asImageBitmap
+import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.text.font.FontFamily
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
-import androidx.compose.ui.unit.dp
+
+private val Gold = Color(0xFFC9A227)
+private val Ink = Color(0xFF070C11)
+private val Hair = Color(0xFF1C2932)
+private val Bright = Color(0xFFEDF1F3)
+private val Mid = Color(0xFF9FB0B9)
+private val Faint = Color(0xFF5B6B75)
+
+private val AppColors = darkColorScheme(
+    primary = Gold, onPrimary = Ink, background = Ink, onBackground = Bright,
+    surface = Ink, onSurface = Bright, outline = Hair,
+)
 
 class MainActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         if (BuildConfig.DEBUG) dumpPreview()
         try {
-            setContent { MaterialTheme { Root() } }
+            setContent { MaterialTheme(colorScheme = AppColors) { Screen() } }
         } catch (t: Throwable) {
-            // Last resort: never die silently, always show the reason on screen.
             CrashLog.write(this, t, "setContent")
             setContentView(android.widget.ScrollView(this).apply {
                 addView(android.widget.TextView(this@MainActivity).apply {
-                    setPadding(32, 64, 32, 32)
-                    setTextIsSelectable(true)
-                    text = "QuranLock failed to start\n\n${CrashLog.read(this@MainActivity)}"
+                    setPadding(32, 64, 32, 32); setTextIsSelectable(true)
+                    text = "getayah failed to start\n\n${CrashLog.read(this@MainActivity)}"
                 })
             })
         }
     }
 }
 
-@Composable
-private fun Root() {
-    val ctx = androidx.compose.ui.platform.LocalContext.current
-    var crash by remember { mutableStateOf(CrashLog.read(ctx)) }
-    Column(Modifier.safeDrawingPadding()) {
-        crash?.let { report ->
-            Card(Modifier.fillMaxWidth().padding(12.dp)) {
-                Column(Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                    Text("Previous crash", style = MaterialTheme.typography.titleMedium)
-                    androidx.compose.foundation.text.selection.SelectionContainer {
-                        Text(report, style = MaterialTheme.typography.bodySmall)
-                    }
-                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                        Button(onClick = {
-                            val cm = ctx.getSystemService(android.content.ClipboardManager::class.java)
-                            cm.setPrimaryClip(android.content.ClipData.newPlainText("crash", report))
-                        }) { Text("Copy") }
-                        OutlinedButton(onClick = { CrashLog.clear(ctx); crash = null }) { Text("Dismiss") }
-                    }
-                }
-            }
-        }
-        TestScreen()
-    }
-}
-
-/** Debug only: write the wallpaper bitmap to files/ so it can be pulled with adb and reviewed. */
 private fun ComponentActivity.dumpPreview() = kotlin.concurrent.thread {
     runCatching {
         val bmp = WallpaperTest.render(this, Quran.hourly(this))
-        java.io.File(filesDir, "preview.png").outputStream().use {
-            bmp.compress(android.graphics.Bitmap.CompressFormat.PNG, 100, it)
-        }
+        java.io.File(filesDir, "preview.png").outputStream()
+            .use { bmp.compress(android.graphics.Bitmap.CompressFormat.PNG, 100, it) }
     }
 }
 
@@ -104,224 +108,394 @@ private fun Context.safeStart(vararg intents: Intent): Boolean {
     return false
 }
 
+private fun until(ms: Long): String {
+    val m = (ms / 60_000L).coerceAtLeast(0)
+    return if (m >= 60) "${m / 60}h ${m % 60}m" else "${m}m"
+}
+
+// ------------------------------------------------------------------ atoms
+
+/** The Rub el Hizb mark, drawn rather than shipped as an asset so it stays crisp. */
 @Composable
-private fun Section(title: String, content: @Composable () -> Unit) {
-    Card(Modifier.fillMaxWidth()) {
-        Column(Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-            Text(title, style = MaterialTheme.typography.titleMedium)
-            content()
+private fun Rosette(modifier: Modifier = Modifier, color: Color = Gold) {
+    Canvas(modifier) {
+        val c = Offset(size.width / 2, size.height / 2)
+        val s = size.minDimension * 0.30f
+        val d = s * 1.414f
+        val w = size.minDimension * 0.075f
+        val sq = Path().apply {
+            moveTo(c.x - s, c.y - s); lineTo(c.x + s, c.y - s)
+            lineTo(c.x + s, c.y + s); lineTo(c.x - s, c.y + s); close()
         }
+        val di = Path().apply {
+            moveTo(c.x, c.y - d); lineTo(c.x + d, c.y)
+            lineTo(c.x, c.y + d); lineTo(c.x - d, c.y); close()
+        }
+        drawPath(sq, color, style = Stroke(width = w, join = StrokeJoin.Miter))
+        drawPath(di, color, style = Stroke(width = w, join = StrokeJoin.Miter))
     }
 }
 
 @Composable
-private fun TestScreen() {
+private fun Rule(top: Int = 0, bottom: Int = 0) {
+    Box(
+        Modifier.fillMaxWidth().padding(top = top.dp, bottom = bottom.dp)
+            .height(1.dp).background(Hair)
+    )
+}
+
+@Composable
+private fun Eyebrow(text: String) {
+    Text(text.uppercase(), color = Faint, fontSize = 10.sp, letterSpacing = 2.2.sp, fontWeight = FontWeight.Medium)
+}
+
+/** A flat, full-width action. No pill, no fill — a rule and a label. */
+@Composable
+private fun Action(text: String, accent: Boolean = false, enabled: Boolean = true, onClick: () -> Unit) {
+    Text(
+        text,
+        color = when {
+            !enabled -> Faint
+            accent -> Gold
+            else -> Mid
+        },
+        fontSize = 14.sp,
+        letterSpacing = 0.4.sp,
+        fontWeight = if (accent) FontWeight.Medium else FontWeight.Normal,
+        modifier = Modifier.clickable(enabled = enabled, onClick = onClick).padding(vertical = 13.dp),
+    )
+}
+
+@Composable
+private fun Toggle(title: String, note: String? = null, checked: Boolean, enabled: Boolean = true, onChange: (Boolean) -> Unit) {
+    Row(Modifier.fillMaxWidth().padding(vertical = 9.dp), verticalAlignment = Alignment.CenterVertically) {
+        Column(Modifier.weight(1f)) {
+            Text(title, color = if (enabled) Bright else Faint, fontSize = 15.sp)
+            if (note != null) Text(note, color = Faint, fontSize = 12.sp, lineHeight = 17.sp)
+        }
+        Switch(
+            checked = checked, onCheckedChange = onChange, enabled = enabled,
+            colors = SwitchDefaults.colors(
+                checkedThumbColor = Ink, checkedTrackColor = Gold, checkedBorderColor = Gold,
+                uncheckedThumbColor = Faint, uncheckedTrackColor = Color.Transparent, uncheckedBorderColor = Hair,
+            ),
+        )
+    }
+}
+
+@Composable
+private fun Fold(title: String, summary: String, content: @Composable () -> Unit) {
+    var open by remember { mutableStateOf(false) }
+    Column {
+        Row(
+            Modifier.fillMaxWidth().clickable { open = !open }.padding(vertical = 16.dp),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            Text(title, color = Bright, fontSize = 15.sp, modifier = Modifier.weight(1f))
+            Text(summary, color = Faint, fontSize = 13.sp)
+            Spacer(Modifier.size(10.dp))
+            Text(if (open) "−" else "+", color = Gold, fontSize = 16.sp)
+        }
+        AnimatedVisibility(open) {
+            Column(Modifier.padding(bottom = 14.dp)) { content() }
+        }
+        Rule()
+    }
+}
+
+@Composable
+private fun Mono(text: String) {
+    if (text.isNotBlank()) Text(text, color = Faint, fontSize = 11.sp, fontFamily = FontFamily.Monospace, lineHeight = 16.sp)
+}
+
+// ------------------------------------------------------------------ screen
+
+@Composable
+private fun Screen() {
     val ctx = androidx.compose.ui.platform.LocalContext.current
+    val scope = rememberCoroutineScope()
+
     val loaded = remember { runCatching { Quran.hourly(ctx) } }
     loaded.exceptionOrNull()?.let { err ->
         CrashLog.write(ctx, err, "loading Quran asset")
-        Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-            Text("Could not load the Quran data", style = MaterialTheme.typography.titleMedium)
-            Text("${err.javaClass.simpleName}: ${err.message}")
-            Text(CrashLog.deviceInfo(), style = MaterialTheme.typography.bodySmall)
+        Box(Modifier.fillMaxSize().background(Ink).safeDrawingPadding().padding(28.dp)) {
+            Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                Text("Could not load the Quran data", color = Bright, fontSize = 17.sp)
+                Mono("${err.javaClass.simpleName}: ${err.message}")
+                Mono(CrashLog.deviceInfo())
+            }
         }
         return
     }
+
     var verse by remember { mutableStateOf(loaded.getOrThrow()) }
-    var notifStatus by remember { mutableStateOf("-") }
-    var wallStatus by remember { mutableStateOf("-") }
-    var preview by remember { mutableStateOf<androidx.compose.ui.graphics.ImageBitmap?>(null) }
+    var crash by remember { mutableStateOf(CrashLog.read(ctx)) }
+    var now by remember { mutableStateOf(System.currentTimeMillis()) }
+    LaunchedEffect(Unit) { while (true) { delay(30_000); now = System.currentTimeMillis() } }
+
+    var tick by remember { mutableStateOf(0) }
+    val times = remember(tick) { runCatching { Prayers.today(ctx) }.getOrElse { emptyList() } }
+    val next = remember(tick, now) { runCatching { Prayers.next(ctx, now) }.getOrNull() }
+
+    var wallStatus by remember { mutableStateOf("") }
+    var permStatus by remember { mutableStateOf("") }
+    var transStatus by remember { mutableStateOf("") }
+    var locNote by remember { mutableStateOf(if (Prayers.hasFix(ctx)) "your saved location" else "default location") }
+    var preview by remember { mutableStateOf<ImageBitmap?>(null) }
+    var downloading by remember { mutableStateOf(false) }
+
     var activeTrans by remember { mutableStateOf(Translations.active(ctx)) }
     var usmaniReady by remember { mutableStateOf(Translations.isDownloaded(ctx)) }
-    var transStatus by remember { mutableStateOf("-") }
-    var downloading by remember { mutableStateOf(false) }
-    val scope = rememberCoroutineScope()
-    var locStatus by remember { mutableStateOf(if (Prayers.hasFix(ctx)) "GPS fix stored" else "no fix yet (default: Ahmedabad)") }
     var running by remember { mutableStateOf(with(Hourly) { ctx.running }) }
     var notifOn by remember { mutableStateOf(with(Hourly) { ctx.notifOn }) }
     var wallOn by remember { mutableStateOf(with(Hourly) { ctx.wallpaperOn }) }
     var lastRun by remember { mutableStateOf(with(Hourly) { ctx.lastRun }) }
-    var widgetCount by remember { mutableStateOf(0) }
-    var tick by remember { mutableStateOf(0) }
+    var widgets by remember { mutableStateOf(0) }
 
     val notifPerm = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) {
-        notifStatus = if (it) "notification permission granted" else "notification permission DENIED"
+        permStatus = if (it) "notifications allowed" else "notifications denied"
     }
     val locPerm = rememberLauncherForActivityResult(ActivityResultContracts.RequestMultiplePermissions()) {
-        locStatus = if (Prayers.storeLastKnownLocation(ctx)) "GPS fix stored: ${Prayers.lat(ctx)}, ${Prayers.lon(ctx)}" else "no last-known fix; open Maps once, then retry"
+        locNote = if (Prayers.storeLastKnownLocation(ctx)) "your saved location"
+        else "no GPS fix yet — open Maps once"
         tick++
     }
 
-    fun refreshWidgets() {
-        widgetCount = AppWidgetManager.getInstance(ctx).getAppWidgetIds(ComponentName(ctx, PrayerWidgetReceiver::class.java)).size
-    }
-    refreshWidgets()
-
     Column(
-        Modifier.safeDrawingPadding().verticalScroll(rememberScrollState()).padding(12.dp),
-        verticalArrangement = Arrangement.spacedBy(12.dp)
+        Modifier.fillMaxSize().background(Ink).safeDrawingPadding()
+            .verticalScroll(rememberScrollState())
+            .padding(horizontal = 26.dp),
     ) {
-        Text("QuranLock lock-screen test", style = MaterialTheme.typography.headlineSmall)
-        Text("Verse ${verse.ref}: ${verse.en}")
-
-        Text(CrashLog.deviceInfo(), style = MaterialTheme.typography.bodySmall)
-
-        val times = remember(tick) { runCatching { Prayers.today(ctx) }.getOrElse { emptyList() } }
-        Section("Prayer times (Adhan, offline)") {
-            Text(
-                if (times.isEmpty()) "prayer time calculation failed"
-                else times.joinToString("   ") { "${it.name} ${Prayers.fmt(it.at)}" }
-            )
-            Text("Location: $locStatus")
-            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                Button(onClick = { locPerm.launch(arrayOf(Manifest.permission.ACCESS_COARSE_LOCATION, Manifest.permission.ACCESS_FINE_LOCATION)) }) { Text("Use GPS") }
-                OutlinedButton(onClick = { verse = Quran.random(ctx) }) { Text("Random verse") }
-            }
+        // ---------- masthead
+        Row(Modifier.fillMaxWidth().padding(top = 22.dp), verticalAlignment = Alignment.CenterVertically) {
+            Rosette(Modifier.size(22.dp))
+            Spacer(Modifier.size(10.dp))
+            Text("getayah", color = Bright, fontSize = 15.sp, letterSpacing = 3.sp, fontWeight = FontWeight.Medium, modifier = Modifier.weight(1f))
+            next?.let { Text("${it.name} ${until(it.at - now)}", color = Gold, fontSize = 12.sp, letterSpacing = 0.5.sp) }
         }
 
-        Section("Translation") {
-            Text("Current: ${Translations.label(activeTrans)}")
-            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                Text("Use Taqi Usmani", Modifier.weight(1f))
-                Switch(
-                    checked = activeTrans == Translations.USMANI,
-                    enabled = usmaniReady,
-                    onCheckedChange = {
-                        val id = if (it) Translations.USMANI else Translations.SAHIH
-                        Translations.setActive(ctx, id); activeTrans = id
+        Rule(top = 18)
+
+        crash?.let { report ->
+            Column(Modifier.padding(vertical = 14.dp)) {
+                Eyebrow("previous crash")
+                Spacer(Modifier.height(8.dp))
+                Mono(report.take(600))
+                Row {
+                    Action("Copy") {
+                        ctx.getSystemService(android.content.ClipboardManager::class.java)
+                            .setPrimaryClip(android.content.ClipData.newPlainText("crash", report))
+                    }
+                    Spacer(Modifier.size(22.dp))
+                    Action("Dismiss") { CrashLog.clear(ctx); crash = null }
+                }
+            }
+            Rule()
+        }
+
+        // ---------- the verse
+        Spacer(Modifier.height(40.dp))
+        Text(
+            verse.ar,
+            color = Bright, fontSize = 27.sp, lineHeight = 54.sp,
+            textAlign = TextAlign.Center, modifier = Modifier.fillMaxWidth(),
+        )
+        Spacer(Modifier.height(26.dp))
+        Text(
+            verse.en,
+            color = Mid, fontSize = 15.sp, lineHeight = 26.sp,
+            textAlign = TextAlign.Center, modifier = Modifier.fillMaxWidth(),
+        )
+        Spacer(Modifier.height(22.dp))
+        Text(
+            "${SURA_NAMES.getOrNull(verse.sura - 1) ?: "Sura ${verse.sura}"}  ·  ${verse.sura}:${verse.aya}",
+            color = Gold, fontSize = 11.sp, letterSpacing = 2.sp,
+            textAlign = TextAlign.Center, modifier = Modifier.fillMaxWidth(),
+        )
+        Spacer(Modifier.height(14.dp))
+        Box(Modifier.fillMaxWidth(), contentAlignment = Alignment.Center) {
+            Action("Another verse") { verse = Quran.random(ctx) }
+        }
+        Spacer(Modifier.height(34.dp))
+
+        // ---------- prayer times
+        Rule()
+        Row(Modifier.fillMaxWidth().padding(vertical = 20.dp), horizontalArrangement = Arrangement.SpaceBetween) {
+            if (times.isEmpty()) Text("Prayer times unavailable", color = Faint, fontSize = 13.sp)
+            times.forEach { t ->
+                val hi = t.name == next?.name
+                Column(Modifier.weight(1f), horizontalAlignment = Alignment.CenterHorizontally) {
+                    Text(t.name, color = if (hi) Gold else Faint, fontSize = 10.sp, letterSpacing = 1.sp)
+                    Spacer(Modifier.height(6.dp))
+                    Text(
+                        Prayers.fmt(t.at).replace(" AM", "").replace(" PM", ""),
+                        color = if (hi) Gold else Bright,
+                        fontSize = 15.sp,
+                        fontWeight = if (hi) FontWeight.SemiBold else FontWeight.Light,
+                    )
+                }
+            }
+        }
+        Rule()
+        Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+            Text("Calculated offline from $locNote", color = Faint, fontSize = 12.sp, modifier = Modifier.weight(1f))
+            Action("Use GPS") {
+                locPerm.launch(arrayOf(Manifest.permission.ACCESS_COARSE_LOCATION, Manifest.permission.ACCESS_FINE_LOCATION))
+            }
+        }
+        Rule()
+
+        // ---------- lock screen
+        Spacer(Modifier.height(26.dp))
+        Eyebrow("lock screen")
+        Spacer(Modifier.height(12.dp))
+        Text(
+            "The verse and today's times are drawn onto your lock wallpaper. Your current one is backed up first.",
+            color = Mid, fontSize = 13.sp, lineHeight = 21.sp,
+        )
+        preview?.let {
+            Spacer(Modifier.height(16.dp))
+            Image(bitmap = it, contentDescription = "Lock screen preview", modifier = Modifier.fillMaxWidth())
+        }
+        Spacer(Modifier.height(4.dp))
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            Action("Apply now", accent = true) { wallStatus = WallpaperTest.apply(ctx, verse) }
+            Spacer(Modifier.size(24.dp))
+            Action("Preview") { preview = runCatching { WallpaperTest.render(ctx, verse).asImageBitmap() }.getOrNull() }
+            Spacer(Modifier.size(24.dp))
+            Action("Restore") { wallStatus = WallpaperTest.restore(ctx) }
+        }
+        Mono(wallStatus)
+        Rule(top = 10)
+        Toggle(
+            "Update every hour",
+            if (Hourly.canExact(ctx)) null else "needs the exact alarm permission",
+            running,
+        ) { on ->
+            running = on
+            with(Hourly) { ctx.running = on }
+            if (on) Hourly.schedule(ctx) else Hourly.cancel(ctx)
+        }
+        Rule()
+        Toggle("Redraw the wallpaper", null, wallOn) { wallOn = it; with(Hourly) { ctx.wallpaperOn = it } }
+        Rule()
+        Toggle("Send a notification", null, notifOn) { notifOn = it; with(Hourly) { ctx.notifOn = it } }
+        Rule()
+
+        // ---------- folded settings
+        Spacer(Modifier.height(30.dp))
+        Eyebrow("settings")
+        Spacer(Modifier.height(6.dp))
+        Rule()
+
+        Fold("Translation", if (activeTrans == Translations.USMANI) "Usmani" else "Saheeh") {
+            Toggle(
+                "Mufti Taqi Usmani",
+                if (usmaniReady) "stored on this phone" else "one-time download",
+                activeTrans == Translations.USMANI,
+                enabled = usmaniReady,
+            ) {
+                val id = if (it) Translations.USMANI else Translations.SAHIH
+                Translations.setActive(ctx, id); activeTrans = id; verse = Quran.hourly(ctx)
+            }
+            if (!usmaniReady) Text(
+                "Copyrighted, so it is not bundled in the app. Downloaded once, it then works offline.",
+                color = Faint, fontSize = 12.sp, lineHeight = 18.sp,
+            )
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Action(if (usmaniReady) "Re-download" else "Download", accent = true, enabled = !downloading) {
+                    downloading = true; transStatus = "downloading…"
+                    scope.launch {
+                        transStatus = withContext(Dispatchers.IO) { Translations.downloadUsmani(ctx) }
+                        usmaniReady = Translations.isDownloaded(ctx)
+                        if (usmaniReady) {
+                            Translations.setActive(ctx, Translations.USMANI); activeTrans = Translations.USMANI
+                            verse = Quran.hourly(ctx)
+                        }
+                        downloading = false
+                    }
+                }
+                if (downloading) { Spacer(Modifier.size(14.dp)); CircularProgressIndicator(Modifier.size(14.dp), color = Gold, strokeWidth = 1.5.dp) }
+                if (usmaniReady && !downloading) {
+                    Spacer(Modifier.size(24.dp))
+                    Action("Delete") {
+                        transStatus = Translations.delete(ctx); usmaniReady = false
+                        Translations.setActive(ctx, Translations.SAHIH); activeTrans = Translations.SAHIH
                         verse = Quran.hourly(ctx)
                     }
-                )
+                }
             }
-            if (!usmaniReady) {
-                Text(
-                    "Usmani's translation is copyrighted, so it is not bundled in the app. " +
-                        "Download it once to this phone; everything stays offline afterwards.",
-                    style = MaterialTheme.typography.bodySmall
-                )
-            }
-            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                Button(
-                    enabled = !downloading,
-                    onClick = {
-                        downloading = true
-                        transStatus = "downloading..."
-                        scope.launch {
-                            val r = withContext(Dispatchers.IO) { Translations.downloadUsmani(ctx) }
-                            transStatus = r
-                            usmaniReady = Translations.isDownloaded(ctx)
-                            if (usmaniReady) {
-                                Translations.setActive(ctx, Translations.USMANI)
-                                activeTrans = Translations.USMANI
-                                verse = Quran.hourly(ctx)
-                            }
-                            downloading = false
-                        }
-                    }
-                ) { Text(if (usmaniReady) "Re-download" else "Download Usmani") }
-                if (usmaniReady) OutlinedButton(onClick = {
-                    transStatus = Translations.delete(ctx)
-                    usmaniReady = false
-                    Translations.setActive(ctx, Translations.SAHIH); activeTrans = Translations.SAHIH
-                    verse = Quran.hourly(ctx)
-                }) { Text("Delete") }
-            }
-            Text("Status: $transStatus")
+            Mono(transStatus)
+            Text("Bundled: Saheeh International · Arabic: Tanzil, Uthmani", color = Faint, fontSize = 11.sp)
         }
 
-        Section("Setup (needed for hourly)") {
-            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                Text("Hourly alarm", Modifier.weight(1f))
-                Switch(checked = running, onCheckedChange = { on ->
-                    running = on
-                    with(Hourly) { ctx.running = on }
-                    if (on) {
-                        val exact = Hourly.schedule(ctx)
-                        if (!exact) notifStatus = "exact alarm NOT permitted: grant it below"
-                    } else Hourly.cancel(ctx)
-                })
+        Fold("Keeping it alive", if (Hourly.canExact(ctx)) "exact alarms on" else "needs attention") {
+            Text(
+                "ColorOS stops background apps. Allow these, and lock the app card in Recents.",
+                color = Mid, fontSize = 13.sp, lineHeight = 20.sp,
+            )
+            Row {
+                Action("Exact alarms", accent = !Hourly.canExact(ctx)) {
+                    if (Build.VERSION.SDK_INT >= 31)
+                        ctx.safeStart(Intent(Settings.ACTION_REQUEST_SCHEDULE_EXACT_ALARM, Uri.parse("package:${ctx.packageName}")))
+                }
+                Spacer(Modifier.size(22.dp))
+                Action("Notifications") { if (Build.VERSION.SDK_INT >= 33) notifPerm.launch(Manifest.permission.POST_NOTIFICATIONS) }
             }
-            Text("Exact alarms allowed: ${Hourly.canExact(ctx)}")
-            Text("Last hourly run: $lastRun")
-            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                OutlinedButton(onClick = {
-                    if (Build.VERSION.SDK_INT >= 31) ctx.safeStart(Intent(Settings.ACTION_REQUEST_SCHEDULE_EXACT_ALARM, Uri.parse("package:${ctx.packageName}")))
-                }) { Text("Exact alarm") }
-                OutlinedButton(onClick = { if (Build.VERSION.SDK_INT >= 33) notifPerm.launch(Manifest.permission.POST_NOTIFICATIONS) }) { Text("Notif perm") }
-                OutlinedButton(onClick = { lastRun = with(Hourly) { ctx.lastRun } }) { Text("Refresh") }
+            Row {
+                Action("Battery") {
+                    ctx.safeStart(
+                        Intent(Settings.ACTION_REQUEST_IGNORE_BATTERY_OPTIMIZATIONS, Uri.parse("package:${ctx.packageName}")),
+                        Intent(Settings.ACTION_IGNORE_BATTERY_OPTIMIZATION_SETTINGS),
+                    )
+                }
+                Spacer(Modifier.size(22.dp))
+                Action("Auto-launch") {
+                    ctx.safeStart(
+                        Intent().setComponent(ComponentName("com.oplus.battery", "com.oplus.startupapp.view.StartupAppListActivity")),
+                        Intent().setComponent(ComponentName("com.coloros.safecenter", "com.coloros.safecenter.startupapp.StartupAppListActivity")),
+                        Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS, Uri.parse("package:${ctx.packageName}")),
+                    )
+                }
             }
+            Mono(permStatus)
         }
 
-        Section("1. Notification on lock screen") {
-            Row(verticalAlignment = Alignment.CenterVertically) {
-                Text("Include in hourly", Modifier.weight(1f))
-                Switch(checked = notifOn, onCheckedChange = { notifOn = it; with(Hourly) { ctx.notifOn = it } })
-            }
-            Button(onClick = { notifStatus = "posted=" + Notifier.post(ctx, verse) }) { Text("Send now, then lock phone") }
-            Text("Result: $notifStatus")
-        }
-
-        Section("2. Lock wallpaper (FLAG_LOCK)") {
-            Text("Replaces your current lock screen wallpaper. A backup is saved first.", style = MaterialTheme.typography.bodySmall)
-            Row(verticalAlignment = Alignment.CenterVertically) {
-                Text("Include in hourly", Modifier.weight(1f))
-                Switch(checked = wallOn, onCheckedChange = { wallOn = it; with(Hourly) { ctx.wallpaperOn = it } })
-            }
-            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                Button(onClick = { wallStatus = WallpaperTest.apply(ctx, verse) }) { Text("Apply now") }
-                OutlinedButton(onClick = { wallStatus = WallpaperTest.restore(ctx) }) { Text("Restore") }
-                OutlinedButton(onClick = {
-                    preview = runCatching { WallpaperTest.render(ctx, verse).asImageBitmap() }.getOrNull()
-                }) { Text("Preview") }
-            }
-            Text("Result: $wallStatus")
-            preview?.let {
-                Text("Preview (same bitmap that is sent to the lock screen):", style = MaterialTheme.typography.bodySmall)
-                androidx.compose.foundation.Image(
-                    bitmap = it,
-                    contentDescription = "lock screen preview",
-                    modifier = Modifier.fillMaxWidth()
-                )
-            }
-        }
-
-        Section("3. Home/lock screen widget (Glance)") {
-            Text("Placed widget instances: $widgetCount")
-            Text("Long-press the home screen > Widgets > QuranLock Test. Then check whether the lock screen editor (long-press lock screen) offers any widget area.", style = MaterialTheme.typography.bodySmall)
-            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                Button(onClick = {
+        Fold("Home screen widget", "$widgets placed") {
+            Text("Long-press the home screen, choose Widgets, then getayah.", color = Mid, fontSize = 13.sp, lineHeight = 20.sp)
+            Row {
+                Action("Add widget", accent = true) {
                     val awm = AppWidgetManager.getInstance(ctx)
-                    notifStatus = if (awm.isRequestPinAppWidgetSupported)
-                        { awm.requestPinAppWidget(ComponentName(ctx, PrayerWidgetReceiver::class.java), null, null); "pin requested" }
-                    else "pin not supported by launcher"
-                }) { Text("Pin widget") }
-                OutlinedButton(onClick = { refreshWidgets() }) { Text("Recount") }
+                    permStatus = if (awm.isRequestPinAppWidgetSupported) {
+                        awm.requestPinAppWidget(ComponentName(ctx, PrayerWidgetReceiver::class.java), null, null); "pin requested"
+                    } else "this launcher cannot pin widgets"
+                }
+                Spacer(Modifier.size(22.dp))
+                Action("Count again") {
+                    widgets = AppWidgetManager.getInstance(ctx)
+                        .getAppWidgetIds(ComponentName(ctx, PrayerWidgetReceiver::class.java)).size
+                }
             }
         }
 
-        Section("ColorOS: keep the app alive") {
-            Text("1. Battery optimisation: set to Don't optimise / Allow background activity.\n2. Auto-launch: allow.\n3. Recents: lock the app card (pull down or tap the lock icon).", style = MaterialTheme.typography.bodySmall)
-            Button(onClick = {
-                ctx.safeStart(
-                    Intent(Settings.ACTION_REQUEST_IGNORE_BATTERY_OPTIMIZATIONS, Uri.parse("package:${ctx.packageName}")),
-                    Intent(Settings.ACTION_IGNORE_BATTERY_OPTIMIZATION_SETTINGS)
-                )
-            }) { Text("Battery optimisation") }
-            Button(onClick = {
-                ctx.safeStart(
-                    Intent().setComponent(ComponentName("com.oplus.battery", "com.oplus.startupapp.view.StartupAppListActivity")),
-                    Intent().setComponent(ComponentName("com.coloros.safecenter", "com.coloros.safecenter.startupapp.StartupAppListActivity")),
-                    Intent().setComponent(ComponentName("com.coloros.safecenter", "com.coloros.safecenter.permission.startup.StartupAppListActivity")),
-                    Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS, Uri.parse("package:${ctx.packageName}"))
-                )
-            }) { Text("Auto-launch settings") }
-            OutlinedButton(onClick = {
-                ctx.safeStart(Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS, Uri.parse("package:${ctx.packageName}")))
-            }) { Text("App info") }
+        Fold("Diagnostics", "v${BuildConfig.VERSION_NAME}") {
+            Mono("last hourly run: $lastRun")
+            Mono(CrashLog.deviceInfo())
+            Row {
+                Action("Refresh") { lastRun = with(Hourly) { ctx.lastRun } }
+                Spacer(Modifier.size(22.dp))
+                Action("App info") {
+                    ctx.safeStart(Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS, Uri.parse("package:${ctx.packageName}")))
+                }
+            }
         }
 
-        Text("Quran text: Tanzil Project (tanzil.net), Uthmani. Translation: Saheeh International.", style = MaterialTheme.typography.bodySmall)
+        Spacer(Modifier.height(30.dp))
+        Text(
+            "Quran text: Tanzil Project, Uthmani",
+            color = Faint, fontSize = 10.sp, letterSpacing = 1.sp,
+            textAlign = TextAlign.Center, modifier = Modifier.fillMaxWidth(),
+        )
+        Spacer(Modifier.height(26.dp))
     }
 }
-
-
