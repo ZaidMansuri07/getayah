@@ -388,6 +388,75 @@ private fun Screen() {
         Spacer(Modifier.height(6.dp))
         Rule()
 
+        Fold(
+            "Prayer times",
+            if (Prayers.fixedCount(ctx) == 0) Prayers.methodName(ctx) else "${Prayers.fixedCount(ctx)} set by you",
+        ) {
+            Row(Modifier.fillMaxWidth().clickable {
+                Prayers.setMethodIndex(ctx, (Prayers.methodIndex(ctx) + 1) % METHODS.size); tick++
+            }.padding(vertical = 11.dp), verticalAlignment = Alignment.CenterVertically) {
+                Text("Calculation", color = Bright, fontSize = 15.sp, modifier = Modifier.weight(1f))
+                Text(Prayers.methodName(ctx), color = Gold, fontSize = 13.sp)
+            }
+            Rule()
+            Toggle("Hanafi Asr", "later Asr, usual in the subcontinent", Prayers.hanafi(ctx)) {
+                Prayers.setHanafi(ctx, it); tick++
+            }
+            Rule()
+            Text(
+                "Tap a time to set it yourself, for example your masjid's jamaat time. " +
+                    "The rest stay calculated, so you can mix the two.",
+                color = Faint, fontSize = 12.sp, lineHeight = 18.sp,
+                modifier = Modifier.padding(vertical = 10.dp),
+            )
+            times.forEachIndexed { i, t ->
+                Rule()
+                Row(Modifier.fillMaxWidth().padding(vertical = 10.dp), verticalAlignment = Alignment.CenterVertically) {
+                    Text(t.name, color = Bright, fontSize = 15.sp, modifier = Modifier.weight(1f))
+                    if (!t.fixed && Prayers.offset(ctx, i) != 0) {
+                        val o = Prayers.offset(ctx, i)
+                        Text(if (o > 0) "+$o " else "$o ", color = Faint, fontSize = 12.sp)
+                    }
+                    Text(
+                        Prayers.fmt(t.at),
+                        color = if (t.fixed) Gold else Bright,
+                        fontSize = 15.sp,
+                        modifier = Modifier.clickable {
+                            val cal = java.util.Calendar.getInstance().apply { timeInMillis = t.at }
+                            android.app.TimePickerDialog(
+                                ctx,
+                                { _, hh, mm -> Prayers.setFixed(ctx, i, hh * 60 + mm); tick++ },
+                                cal.get(java.util.Calendar.HOUR_OF_DAY),
+                                cal.get(java.util.Calendar.MINUTE),
+                                false,
+                            ).show()
+                        }.padding(horizontal = 10.dp, vertical = 2.dp),
+                    )
+                    if (t.fixed) {
+                        Action("auto") { Prayers.clearFixed(ctx, i); tick++ }
+                    } else {
+                        Text("−", color = Mid, fontSize = 17.sp, modifier = Modifier
+                            .clickable { Prayers.setOffset(ctx, i, Prayers.offset(ctx, i) - 1); tick++ }
+                            .padding(horizontal = 9.dp, vertical = 4.dp))
+                        Text("+", color = Mid, fontSize = 17.sp, modifier = Modifier
+                            .clickable { Prayers.setOffset(ctx, i, Prayers.offset(ctx, i) + 1); tick++ }
+                            .padding(horizontal = 9.dp, vertical = 4.dp))
+                    }
+                }
+            }
+            Rule()
+            Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+                Text(
+                    if (Prayers.hasFix(ctx)) "Location: %.3f, %.3f".format(Prayers.lat(ctx), Prayers.lon(ctx))
+                    else "Location: default (Ahmedabad)",
+                    color = Faint, fontSize = 12.sp, modifier = Modifier.weight(1f),
+                )
+                Action("Use GPS") {
+                    locPerm.launch(arrayOf(Manifest.permission.ACCESS_COARSE_LOCATION, Manifest.permission.ACCESS_FINE_LOCATION))
+                }
+            }
+        }
+
         Fold("Translation", if (activeTrans == Translations.USMANI) "Usmani" else "Saheeh") {
             Toggle(
                 "Mufti Taqi Usmani",
