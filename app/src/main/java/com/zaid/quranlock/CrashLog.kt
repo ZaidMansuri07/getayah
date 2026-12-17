@@ -1,4 +1,4 @@
-package com.zaid.quranlock
+﻿package com.zaid.quranlock
 
 import android.app.Application
 import android.content.Context
@@ -48,7 +48,7 @@ object CrashLog {
     }
 
     fun deviceInfo(): String =
-        "Android ${Build.VERSION.RELEASE} (SDK ${Build.VERSION.SDK_INT}) · ${Build.MANUFACTURER} ${Build.MODEL}"
+        "v${BuildConfig.VERSION_NAME} - Android ${Build.VERSION.RELEASE} (SDK ${Build.VERSION.SDK_INT}) - ${Build.MANUFACTURER} ${Build.MODEL}"
 }
 
 class App : Application() {
@@ -57,3 +57,4 @@ class App : Application() {
         CrashLog.install(this)
     }
 }
+
