@@ -1,0 +1,10 @@
+﻿import fs from "node:fs";
+import zlib from "node:zlib";
+const [ar, en, out] = process.argv.slice(2);
+const parse = f => fs.readFileSync(f, "utf8").split(/\r?\n/).filter(l => l && !l.startsWith("#")).map(l => { const i = l.indexOf("|"), j = l.indexOf("|", i + 1); return [l.slice(0, i), l.slice(i + 1, j), l.slice(j + 1)]; });
+const A = parse(ar), E = parse(en);
+if (A.length !== 6236 || E.length !== 6236) throw new Error(`bad counts ${A.length} ${E.length}`);
+const lines = ["# Quran text: Tanzil Project (tanzil.net), Uthmani; translation: Saheeh International (en.sahih). Text unchanged."];
+A.forEach((a, k) => { const e = E[k]; if (a[0] !== e[0] || a[1] !== e[1]) throw new Error("mismatch " + k); lines.push(`${a[0]}|${a[1]}|${a[2]}|${e[2]}`); });
+fs.writeFileSync(out, zlib.gzipSync(Buffer.from(lines.join("\n"), "utf8"), { level: 9 }));
+console.log("verses", A.length, "bytes", fs.statSync(out).size);
