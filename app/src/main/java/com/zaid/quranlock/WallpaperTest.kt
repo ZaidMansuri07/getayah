@@ -1,4 +1,4 @@
-package com.zaid.quranlock
+﻿package com.zaid.quranlock
 
 import android.app.WallpaperManager
 import android.content.Context
@@ -8,12 +8,16 @@ import android.graphics.Color
 import android.graphics.LinearGradient
 import android.graphics.Paint
 import android.graphics.Shader
+import android.graphics.Typeface
+import android.text.TextUtils
 import android.text.Layout
 import android.text.StaticLayout
 import android.text.TextPaint
 import java.io.File
 import java.io.FileInputStream
 import java.io.FileOutputStream
+
+private const val GOLD = 0xFFE0B84C.toInt()
 
 object WallpaperTest {
     private fun layout(text: String, paint: TextPaint, w: Int) =
@@ -43,59 +47,75 @@ object WallpaperTest {
         val pad = (w * 0.08f).toInt()
         val inner = w - 2 * pad
 
-        val arPaint = TextPaint(Paint.ANTI_ALIAS_FLAG).apply { color = Color.WHITE }
-        val enPaint = TextPaint(Paint.ANTI_ALIAS_FLAG).apply { color = 0xFFB8C7CF.toInt(); textSize = w * 0.036f }
-        val refPaint = TextPaint(Paint.ANTI_ALIAS_FLAG).apply { color = 0xFFE0B84C.toInt(); textSize = w * 0.034f }
-
-        // --- prayer row: anchored so its last baseline clears the shortcut buttons ---
         val times = runCatching { Prayers.today(ctx) }.getOrElse { emptyList() }
         val next = runCatching { Prayers.next(ctx) }.getOrNull()
-        val namePaint = TextPaint(Paint.ANTI_ALIAS_FLAG).apply { textSize = w * 0.030f }
-        val timePaint = TextPaint(Paint.ANTI_ALIAS_FLAG).apply { textSize = w * 0.042f; isFakeBoldText = true }
-        val rowHeight = namePaint.textSize + timePaint.textSize * 1.6f
-        val rowNameY = shortcutsTop - rowHeight + namePaint.textSize
 
-        if (times.isNotEmpty()) {
-            val colW = inner / times.size.toFloat()
-            times.forEachIndexed { i, t ->
-                val hi = t.name == next?.name
-                namePaint.color = if (hi) 0xFFE0B84C.toInt() else 0xFF8FA3AD.toInt()
-                timePaint.color = if (hi) 0xFFE0B84C.toInt() else Color.WHITE
-                val cx = pad + colW * i + colW / 2
-                c.drawText(t.name, cx - namePaint.measureText(t.name) / 2, rowNameY, namePaint)
-                val s = Prayers.fmt(t.at).replace(" AM", "").replace(" PM", "")
-                c.drawText(s, cx - timePaint.measureText(s) / 2, rowNameY + timePaint.textSize * 1.5f, timePaint)
+        // ================= info band, sitting directly under the system clock =================
+        // Left: sura reference + translation. Right: the five prayer times.
+        val colGap = inner * 0.06f
+        val leftW = ((inner - colGap) * 0.56f).toInt()
+        val rightW = (inner - colGap) * 0.44f
+        val leftX = pad.toFloat()
+        val rightX = pad + leftW + colGap
+
+        val serif = Typeface.create(Typeface.SERIF, Typeface.NORMAL)
+        val refPaint = TextPaint(Paint.ANTI_ALIAS_FLAG).apply {
+            color = 0xFFEDEDED.toInt(); textSize = w * 0.032f; typeface = Typeface.create(serif, Typeface.BOLD)
+        }
+        val enPaint = TextPaint(Paint.ANTI_ALIAS_FLAG).apply {
+            color = 0xFFCFCFCF.toInt(); textSize = w * 0.032f
+            typeface = Typeface.create(serif, Typeface.ITALIC)
+        }
+
+        val suraName = SURA_NAMES.getOrNull(verse.sura - 1) ?: "Sura ${verse.sura}"
+        val refText = "{ $suraName ${verse.sura}:${verse.aya} }"
+
+        var bandY = clockBottom
+        c.drawText(refText, leftX, bandY + refPaint.textSize, refPaint)
+        val enTop = bandY + refPaint.textSize * 2.1f
+        val enL = StaticLayout.Builder.obtain(verse.en, 0, verse.en.length, enPaint, leftW)
+            .setAlignment(Layout.Alignment.ALIGN_NORMAL)
+            .setLineSpacing(0f, 1.2f)
+            .setMaxLines(4)
+            .setEllipsize(TextUtils.TruncateAt.END)
+            .build()
+        c.save(); c.translate(leftX, enTop); enL.draw(c); c.restore()
+        val leftBottom = enTop + enL.height
+
+        // right column: one row per prayer, name left, time right, next one highlighted
+        val namePaint = TextPaint(Paint.ANTI_ALIAS_FLAG).apply { textSize = w * 0.028f }
+        val timePaint = TextPaint(Paint.ANTI_ALIAS_FLAG).apply { textSize = w * 0.031f; isFakeBoldText = true }
+        val rowStep = w * 0.049f
+        var rowY = bandY + refPaint.textSize
+        times.forEach { t ->
+            val hi = t.name == next?.name
+            namePaint.color = if (hi) GOLD else 0xFF9AA6AD.toInt()
+            timePaint.color = if (hi) GOLD else 0xFFEDEDED.toInt()
+            val s = Prayers.fmt(t.at).replace(" AM", "").replace(" PM", "")
+            c.drawText(t.name, rightX, rowY, namePaint)
+            c.drawText(s, rightX + rightW - timePaint.measureText(s), rowY, timePaint)
+            rowY += rowStep
+        }
+        val rightBottom = rowY
+
+        // ================= Arabic verse, centred in the space that is left =================
+        val arTop = maxOf(leftBottom, rightBottom) + h * 0.045f
+        val arBottom = shortcutsTop - h * 0.02f
+        val arBand = arBottom - arTop
+
+        if (arBand > h * 0.05f) {
+            val arPaint = TextPaint(Paint.ANTI_ALIAS_FLAG).apply { color = Color.WHITE }
+            var size = w * 0.082f
+            var arL: StaticLayout
+            while (true) {
+                arPaint.textSize = size
+                arL = layout(verse.ar, arPaint, inner)
+                if (arL.height <= arBand || size <= w * 0.030f) break
+                size -= 1.5f
             }
+            val y = arTop + (arBand - arL.height) / 2f
+            c.save(); c.translate(pad.toFloat(), y); arL.draw(c); c.restore()
         }
-
-        // --- verse block: centred in whatever space is left between clock and prayer row ---
-        val bandTop = clockBottom
-        val bandBottom = rowNameY - namePaint.textSize - h * 0.05f
-        val band = bandBottom - bandTop
-        val gapArEn = h * 0.025f
-        val gapEnRef = h * 0.018f
-
-        var size = w * 0.078f
-        var arL: StaticLayout
-        var enL: StaticLayout
-        while (true) {
-            arPaint.textSize = size
-            enPaint.textSize = size * 0.48f
-            arL = layout(verse.ar, arPaint, inner)
-            enL = layout(verse.en, enPaint, inner)
-            val total = arL.height + gapArEn + enL.height + gapEnRef + refPaint.textSize
-            if (total <= band || size <= w * 0.028f) break
-            size -= 1.5f
-        }
-
-        val total = arL.height + gapArEn + enL.height + gapEnRef + refPaint.textSize
-        var y = bandTop + (band - total) / 2f
-        c.save(); c.translate(pad.toFloat(), y); arL.draw(c); c.restore()
-        y += arL.height + gapArEn
-        c.save(); c.translate(pad.toFloat(), y); enL.draw(c); c.restore()
-        y += enL.height + gapEnRef
-        val ref = "${verse.sura}:${verse.aya}"
-        c.drawText(ref, (w - refPaint.measureText(ref)) / 2f, y + refPaint.textSize, refPaint)
 
         return bmp
     }
@@ -140,3 +160,4 @@ object WallpaperTest {
         "${t.javaClass.simpleName}: ${t.message}"
     }
 }
+

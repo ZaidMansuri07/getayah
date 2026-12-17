@@ -44,6 +44,7 @@ import androidx.compose.ui.unit.dp
 class MainActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+        if (BuildConfig.DEBUG) dumpPreview()
         try {
             setContent { MaterialTheme { Root() } }
         } catch (t: Throwable) {
@@ -83,6 +84,16 @@ private fun Root() {
             }
         }
         TestScreen()
+    }
+}
+
+/** Debug only: write the wallpaper bitmap to files/ so it can be pulled with adb and reviewed. */
+private fun ComponentActivity.dumpPreview() = kotlin.concurrent.thread {
+    runCatching {
+        val bmp = WallpaperTest.render(this, Quran.hourly(this))
+        java.io.File(filesDir, "preview.png").outputStream().use {
+            bmp.compress(android.graphics.Bitmap.CompressFormat.PNG, 100, it)
+        }
     }
 }
 
