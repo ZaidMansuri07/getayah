@@ -11,8 +11,8 @@ android {
         applicationId = "com.zaid.quranlock"
         minSdk = 26
         targetSdk = 35
-        versionCode = 10
-        versionName = "0.7.0"
+        versionCode = 11
+        versionName = "0.8.0"
     }
     buildFeatures { compose = true; buildConfig = true }
     compileOptions {

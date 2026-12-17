@@ -57,45 +57,35 @@ object WallpaperTest {
         val times = runCatching { Prayers.today(ctx) }.getOrElse { emptyList() }
         val next = runCatching { Prayers.next(ctx) }.getOrNull()
 
-        // ---------------- top band: reference on the left, the day's times on the right
-        val refPaint = TextPaint(Paint.ANTI_ALIAS_FLAG).apply {
-            color = 0xFFEDF1F3.toInt(); textSize = w * 0.033f
-            typeface = Typeface.create(serif, Typeface.BOLD)
-        }
-        val suraName = SURA_NAMES.getOrNull(verse.sura - 1) ?: "Sura ${verse.sura}"
-        c.drawText("{ $suraName ${verse.sura}:${verse.aya} }", pad.toFloat(), clockBottom + refPaint.textSize, refPaint)
-
-        val namePaint = TextPaint(Paint.ANTI_ALIAS_FLAG).apply { textSize = w * 0.029f }
-        val timePaint = TextPaint(Paint.ANTI_ALIAS_FLAG).apply { textSize = w * 0.032f; isFakeBoldText = true }
-        val colLeft = pad + inner * 0.56f
-        val rowStep = w * 0.048f
-        var rowY = clockBottom + refPaint.textSize
-        times.forEach { t ->
-            val hi = t.name == next?.name
-            namePaint.color = if (hi) GOLD else 0xFF84949D.toInt()
-            timePaint.color = if (hi) GOLD else 0xFFEDF1F3.toInt()
-            val s = Prayers.fmt(t.at).replace(" AM", "").replace(" PM", "")
-            c.drawText(t.name, colLeft, rowY, namePaint)
-            c.drawText(s, (w - pad) - timePaint.measureText(s), rowY, timePaint)
-            rowY += rowStep
-        }
-
-        val bandBottom = maxOf(rowY, clockBottom + refPaint.textSize * 2f)
-
-        // ---------------- the verse: Arabic, a small rule, then the translation
-        val areaTop = bandBottom + h * 0.035f
+        // Order down the screen: the system clock, then the verse, then the times.
+        val areaTop = clockBottom + h * 0.030f
         val areaBottom = shortcutsTop - h * 0.015f
         val area = areaBottom - areaTop
 
         val cardPad = w * 0.055f
         val textW = (inner - cardPad * 2).toInt()
-        val ruleGap = h * 0.022f
+        val ruleGap = h * 0.020f
+        val refGap = h * 0.016f
         val ruleW = w * 0.11f
+        val groupGap = h * 0.032f
 
+        // prayer chips, measured first so the verse can take the space that is left
+        val boxGap = w * 0.018f
+        val boxW = (inner - boxGap * 4) / 5f
+        val boxH = w * 0.125f
+        val boxRadius = w * 0.030f
+
+        val refPaint = TextPaint(Paint.ANTI_ALIAS_FLAG).apply {
+            color = GOLD; textSize = w * 0.029f; letterSpacing = 0.06f
+            typeface = Typeface.create(serif, Typeface.BOLD)
+        }
         val arPaint = TextPaint(Paint.ANTI_ALIAS_FLAG).apply { color = 0xFFF2F5F7.toInt() }
         val enPaint = TextPaint(Paint.ANTI_ALIAS_FLAG).apply {
             color = 0xFFBDC9D0.toInt(); typeface = Typeface.create(serif, Typeface.ITALIC)
         }
+
+        val suraName = SURA_NAMES.getOrNull(verse.sura - 1) ?: "Sura ${verse.sura}"
+        val refText = "{ $suraName ${verse.sura}:${verse.aya} }"
 
         var size = w * 0.075f
         var arL: StaticLayout
@@ -105,17 +95,18 @@ object WallpaperTest {
             enPaint.textSize = size * 0.46f
             arL = centred(verse.ar, arPaint, textW)
             enL = centred(verse.en, enPaint, textW)
-            val need = arL.height + ruleGap * 2 + enL.height + cardPad * 2
-            if (need <= area || size <= w * 0.032f) break
+            val panel = refPaint.textSize + refGap + arL.height + ruleGap * 2 + enL.height + cardPad * 2
+            if (panel + groupGap + boxH <= area || size <= w * 0.030f) break
             size -= 1.5f
         }
 
-        val contentH = arL.height + ruleGap * 2 + enL.height
-        val cardH = contentH + cardPad * 2
-        val cardTop = areaTop + ((area - cardH) / 2f).coerceAtLeast(0f)
-        val card = RectF(pad.toFloat(), cardTop, (w - pad).toFloat(), cardTop + cardH)
-        val radius = w * 0.055f
+        val panelH = refPaint.textSize + refGap + arL.height + ruleGap * 2 + enL.height + cardPad * 2
+        val groupH = panelH + groupGap + boxH
+        val top = areaTop + ((area - groupH) / 2f).coerceAtLeast(0f)
 
+        // ---- the verse panel
+        val card = RectF(pad.toFloat(), top, (w - pad).toFloat(), top + panelH)
+        val radius = w * 0.055f
         c.drawRoundRect(card, radius, radius, Paint(Paint.ANTI_ALIAS_FLAG).apply { color = 0x0DFFFFFF })
         c.drawRoundRect(
             card, radius, radius,
@@ -124,17 +115,48 @@ object WallpaperTest {
             },
         )
 
-        var y = cardTop + cardPad
+        var y = top + cardPad
+        c.drawText(refText, (w - refPaint.measureText(refText)) / 2f, y + refPaint.textSize, refPaint)
+        y += refPaint.textSize + refGap
+
         c.save(); c.translate(pad + cardPad, y); arL.draw(c); c.restore()
         y += arL.height + ruleGap
-
         c.drawRect(
             (w - ruleW) / 2f, y - w * 0.0008f, (w + ruleW) / 2f, y + w * 0.0008f,
             Paint(Paint.ANTI_ALIAS_FLAG).apply { color = GOLD },
         )
         y += ruleGap
-
         c.save(); c.translate(pad + cardPad, y); enL.draw(c); c.restore()
+
+        // ---- the times: the next one is a solid pill, the rest are quiet chips
+        val boxTop = top + panelH + groupGap
+        val namePaint = TextPaint(Paint.ANTI_ALIAS_FLAG).apply { textSize = w * 0.024f; textAlign = Paint.Align.CENTER }
+        val timePaint = TextPaint(Paint.ANTI_ALIAS_FLAG).apply {
+            textSize = w * 0.034f; isFakeBoldText = true; textAlign = Paint.Align.CENTER
+        }
+        times.forEachIndexed { i, t ->
+            val hi = t.name == next?.name
+            val left = pad + i * (boxW + boxGap)
+            val box = RectF(left, boxTop, left + boxW, boxTop + boxH)
+            c.drawRoundRect(
+                box, boxRadius, boxRadius,
+                Paint(Paint.ANTI_ALIAS_FLAG).apply { color = if (hi) GOLD else 0x12FFFFFF },
+            )
+            if (!hi) c.drawRoundRect(
+                box, boxRadius, boxRadius,
+                Paint(Paint.ANTI_ALIAS_FLAG).apply {
+                    style = Paint.Style.STROKE; strokeWidth = w * 0.0014f; color = 0x1AFFFFFF
+                },
+            )
+            namePaint.color = if (hi) 0xB3000000.toInt() else 0xFF84949D.toInt()
+            timePaint.color = if (hi) 0xFF0A0F14.toInt() else 0xFFEDF1F3.toInt()
+            val cx = box.centerX()
+            c.drawText(t.name, cx, boxTop + boxH * 0.40f, namePaint)
+            c.drawText(
+                Prayers.fmt(t.at).replace(" AM", "").replace(" PM", ""),
+                cx, boxTop + boxH * 0.80f, timePaint,
+            )
+        }
 
         return bmp
     }
