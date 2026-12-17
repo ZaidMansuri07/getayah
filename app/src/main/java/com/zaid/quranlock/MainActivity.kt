@@ -1,4 +1,4 @@
-package com.zaid.quranlock
+﻿package com.zaid.quranlock
 
 import android.Manifest
 import android.appwidget.AppWidgetManager
@@ -34,6 +34,7 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.unit.dp
 
 class MainActivity : ComponentActivity() {
@@ -114,6 +115,7 @@ private fun TestScreen() {
     var verse by remember { mutableStateOf(loaded.getOrThrow()) }
     var notifStatus by remember { mutableStateOf("-") }
     var wallStatus by remember { mutableStateOf("-") }
+    var preview by remember { mutableStateOf<androidx.compose.ui.graphics.ImageBitmap?>(null) }
     var locStatus by remember { mutableStateOf(if (Prayers.hasFix(ctx)) "GPS fix stored" else "no fix yet (default: Ahmedabad)") }
     var running by remember { mutableStateOf(with(Hourly) { ctx.running }) }
     var notifOn by remember { mutableStateOf(with(Hourly) { ctx.notifOn }) }
@@ -198,8 +200,19 @@ private fun TestScreen() {
             Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 Button(onClick = { wallStatus = WallpaperTest.apply(ctx, verse) }) { Text("Apply now") }
                 OutlinedButton(onClick = { wallStatus = WallpaperTest.restore(ctx) }) { Text("Restore") }
+                OutlinedButton(onClick = {
+                    preview = runCatching { WallpaperTest.render(ctx, verse).asImageBitmap() }.getOrNull()
+                }) { Text("Preview") }
             }
             Text("Result: $wallStatus")
+            preview?.let {
+                Text("Preview (same bitmap that is sent to the lock screen):", style = MaterialTheme.typography.bodySmall)
+                androidx.compose.foundation.Image(
+                    bitmap = it,
+                    contentDescription = "lock screen preview",
+                    modifier = Modifier.fillMaxWidth()
+                )
+            }
         }
 
         Section("3. Home/lock screen widget (Glance)") {
@@ -240,3 +253,4 @@ private fun TestScreen() {
         Text("Quran text: Tanzil Project (tanzil.net), Uthmani. Translation: Saheeh International.", style = MaterialTheme.typography.bodySmall)
     }
 }
+
