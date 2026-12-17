@@ -34,7 +34,11 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.ui.graphics.asImageBitmap
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 import androidx.compose.ui.unit.dp
 
 class MainActivity : ComponentActivity() {
@@ -116,6 +120,11 @@ private fun TestScreen() {
     var notifStatus by remember { mutableStateOf("-") }
     var wallStatus by remember { mutableStateOf("-") }
     var preview by remember { mutableStateOf<androidx.compose.ui.graphics.ImageBitmap?>(null) }
+    var activeTrans by remember { mutableStateOf(Translations.active(ctx)) }
+    var usmaniReady by remember { mutableStateOf(Translations.isDownloaded(ctx)) }
+    var transStatus by remember { mutableStateOf("-") }
+    var downloading by remember { mutableStateOf(false) }
+    val scope = rememberCoroutineScope()
     var locStatus by remember { mutableStateOf(if (Prayers.hasFix(ctx)) "GPS fix stored" else "no fix yet (default: Ahmedabad)") }
     var running by remember { mutableStateOf(with(Hourly) { ctx.running }) }
     var notifOn by remember { mutableStateOf(with(Hourly) { ctx.notifOn }) }
@@ -157,6 +166,56 @@ private fun TestScreen() {
                 Button(onClick = { locPerm.launch(arrayOf(Manifest.permission.ACCESS_COARSE_LOCATION, Manifest.permission.ACCESS_FINE_LOCATION)) }) { Text("Use GPS") }
                 OutlinedButton(onClick = { verse = Quran.random(ctx) }) { Text("Random verse") }
             }
+        }
+
+        Section("Translation") {
+            Text("Current: ${Translations.label(activeTrans)}")
+            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                Text("Use Taqi Usmani", Modifier.weight(1f))
+                Switch(
+                    checked = activeTrans == Translations.USMANI,
+                    enabled = usmaniReady,
+                    onCheckedChange = {
+                        val id = if (it) Translations.USMANI else Translations.SAHIH
+                        Translations.setActive(ctx, id); activeTrans = id
+                        verse = Quran.hourly(ctx)
+                    }
+                )
+            }
+            if (!usmaniReady) {
+                Text(
+                    "Usmani's translation is copyrighted, so it is not bundled in the app. " +
+                        "Download it once to this phone; everything stays offline afterwards.",
+                    style = MaterialTheme.typography.bodySmall
+                )
+            }
+            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                Button(
+                    enabled = !downloading,
+                    onClick = {
+                        downloading = true
+                        transStatus = "downloading..."
+                        scope.launch {
+                            val r = withContext(Dispatchers.IO) { Translations.downloadUsmani(ctx) }
+                            transStatus = r
+                            usmaniReady = Translations.isDownloaded(ctx)
+                            if (usmaniReady) {
+                                Translations.setActive(ctx, Translations.USMANI)
+                                activeTrans = Translations.USMANI
+                                verse = Quran.hourly(ctx)
+                            }
+                            downloading = false
+                        }
+                    }
+                ) { Text(if (usmaniReady) "Re-download" else "Download Usmani") }
+                if (usmaniReady) OutlinedButton(onClick = {
+                    transStatus = Translations.delete(ctx)
+                    usmaniReady = false
+                    Translations.setActive(ctx, Translations.SAHIH); activeTrans = Translations.SAHIH
+                    verse = Quran.hourly(ctx)
+                }) { Text("Delete") }
+            }
+            Text("Status: $transStatus")
         }
 
         Section("Setup (needed for hourly)") {
@@ -253,4 +312,5 @@ private fun TestScreen() {
         Text("Quran text: Tanzil Project (tanzil.net), Uthmani. Translation: Saheeh International.", style = MaterialTheme.typography.bodySmall)
     }
 }
+
 
